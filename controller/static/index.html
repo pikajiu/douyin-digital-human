@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>抖音数字人直播中控台</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 20px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge {
+      padding: 4px 10px; border-radius: 999px; font-size: 12px;
+      background: #0b1220; border: 1px solid var(--border); color: var(--muted);
+    }
+    .badge.ok { border-color: var(--ok); color: #86efac; }
+    .badge.warn { border-color: var(--warn); color: #fde68a; }
+    .badge.err { border-color: var(--danger); color: #fca5a5; }
+    .grid { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 16px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px; margin-bottom: 16px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 15px; color: var(--accent); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+    input, textarea, select {
+      background: #0f172a; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; font-size: 13px; width: 100%;
+    }
+    textarea { min-height: 68px; resize: vertical; }
+    button {
+      background: var(--accent); color: #082f49; border: none; border-radius: 8px;
+      padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    button:hover { opacity: 0.9; }
+    button.secondary { background: #334155; color: var(--text); }
+    button.danger { background: var(--danger); color: #fff; }
+    button.ok { background: var(--ok); color: #052e16; }
+    .script-item {
+      background: #0f172a; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; margin-bottom: 8px;
+    }
+    .script-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px; }
+    .script-text { font-size: 12px; color: var(--muted); line-height: 1.5; }
+    .logs {
+      background: #020617; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; height: 340px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; line-height: 1.6;
+    }
+    .log-line { margin-bottom: 4px; word-break: break-all; }
+    .log-ts { color: #64748b; margin-right: 6px; }
+    .log-danmaku { color: #38bdf8; }
+    .log-spoken { color: #86efac; }
+    .log-manual { color: #facc15; }
+    .log-error { color: #f87171; }
+    .log-danmaku_filtered { color: #fb923c; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+    .stat-box { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 8px; text-align: center; }
+    .stat-num { font-size: 18px; font-weight: 700; color: var(--text); }
+    .stat-label { font-size: 11px; color: var(--muted); }
+    label.inline { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+    label.inline input { width: auto; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>抖音数字人直播中控台</h1>
+      <div class="badges">
+        <span id="badge-lt" class="badge">LiveTalking: 检测中</span>
+        <span id="badge-sched" class="badge">调度器: 检测中</span>
+        <span id="badge-brain" class="badge">Gemini: 检测中</span>
+        <span id="badge-ws" class="badge">弹幕源: 未连接</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div>
+        <!-- 真人紧急插话 -->
+        <div class="card">
+          <h2>1. 真人紧急插话 / 实时接管</h2>
+          <textarea id="manual-text" placeholder="输入想让数字人立刻说的话（会自动经过抖音违禁词合规过滤）..."></textarea>
+          <div class="row" style="margin-top:8px;">
+            <label class="inline"><input type="checkbox" id="manual-interrupt" checked /> 立即打断当前口播</label>
+            <button onclick="sendManualSpeak()">立即播报</button>
+            <button class="secondary" onclick="simulateDanmaku()">模拟观众发弹幕</button>
+          </div>
+        </div>
+
+        <!-- 模拟/测试自定义弹幕 -->
+        <div class="card">
+          <h2>2. 发送测试弹幕（验证 AI 回复与违禁词过滤）</h2>
+          <div class="row">
+            <input id="dm-user" placeholder="观众昵称" value="小晴天" style="max-width:140px;" />
+            <input id="dm-text" placeholder="弹幕内容，例如：一号链接多少钱？" style="flex:1;" />
+            <button onclick="sendCustomDanmaku()">发送弹幕</button>
+          </div>
+        </div>
+
+        <!-- 循环话术库 -->
+        <div class="card">
+          <h2>3. 循环口播话术库</h2>
+          <div class="row">
+            <button class="ok" onclick="controlScheduler('start')">启动自动播报</button>
+            <button class="danger" onclick="controlScheduler('stop')">停止自动播报</button>
+          </div>
+          <div id="scripts-list"></div>
+          <hr style="border-color:#334155;margin:12px 0;" />
+          <div class="row">
+            <input id="new-title" placeholder="话术标题（如：限时福利）" style="max-width:200px;" />
+            <input id="new-category" placeholder="分类" value="讲解" style="max-width:100px;" />
+          </div>
+          <textarea id="new-text" placeholder="输入新的口播话术..."></textarea>
+          <div class="row" style="margin-top:8px;">
+            <button onclick="addScript()">添加到循环库</button>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <!-- 运行配置 -->
+        <div class="card">
+          <h2>4. 云端连接配置（Colab + Gemini）</h2>
+          <div class="row">
+            <input id="cfg-lt-url" placeholder="LiveTalking 公网地址 (如 https://xxx.trycloudflare.com)" />
+          </div>
+          <div class="row">
+            <input id="cfg-lt-sid" type="number" placeholder="Session ID (默认 0)" style="max-width:140px;" />
+            <label class="inline"><input type="checkbox" id="cfg-mock" /> Mock 模拟模式（无 GPU 演练）</label>
+          </div>
+          <div class="row">
+            <input id="cfg-gemini-key" type="password" placeholder="Gemini API Key（留空则使用本地规则兜底）" />
+          </div>
+          <div class="row">
+            <input id="cfg-ws-url" placeholder="抖音弹幕转发 WS 地址（可选，如 ws://127.0.0.1:8888）" />
+          </div>
+          <div class="row">
+            <label class="inline"><input type="checkbox" id="cfg-loop" checked /> 开启循环口播</label>
+            <label class="inline"><input type="checkbox" id="cfg-compliance" checked /> 抖音违禁词过滤</label>
+            <label class="inline"><input type="checkbox" id="cfg-interrupt" /> 弹幕打断口播</label>
+          </div>
+          <button onclick="saveConfig()">保存并应用配置</button>
+          <div class="stats">
+            <div class="stat-box"><div id="st-spoken" class="stat-num">0</div><div class="stat-label">累计播报</div></div>
+            <div class="stat-box"><div id="st-dm" class="stat-num">0</div><div class="stat-label">已回弹幕</div></div>
+            <div class="stat-box"><div id="st-comp" class="stat-num">0</div><div class="stat-label">合规替换</div></div>
+          </div>
+        </div>
+
+        <!-- 实时日志 -->
+        <div class="card">
+          <h2>5. 实时互动与播报日志</h2>
+          <div id="logs" class="logs"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function api(path, method = 'GET', body = null) {
+      const opts = { method, headers: { 'Content-Type': 'application/json' } };
+      if (body) opts.body = JSON.stringify(body);
+      const res = await fetch(path, opts);
+      return res.json();
+    }
+
+    function appendLog(item) {
+      const box = document.getElementById('logs');
+      const div = document.createElement('div');
+      div.className = `log-line log-${item.level || 'system'}`;
+      div.innerHTML = `<span class="log-ts">[${item.ts || ''}]</span>${escapeHtml(item.message || '')}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    async function refreshStatus() {
+      const st = await api('/api/status');
+      const lt = st.livetalking;
+      const sc = st.scheduler;
+      const br = st.brain;
+      const ws = st.danmaku_bridge;
+
+      const bLt = document.getElementById('badge-lt');
+      bLt.textContent = lt.mock_mode ? 'LiveTalking: Mock 演练模式' : (lt.connected ? 'LiveTalking: 已连接' : 'LiveTalking: 未连接');
+      bLt.className = 'badge ' + (lt.mock_mode ? 'warn' : (lt.connected ? 'ok' : 'err'));
+
+      const bSc = document.getElementById('badge-sched');
+      bSc.textContent = sc.running ? `调度器: 运行中 (队列 ${sc.queue_size})` : '调度器: 已停止';
+      bSc.className = 'badge ' + (sc.running ? 'ok' : 'warn');
+
+      const bBr = document.getElementById('badge-brain');
+      bBr.textContent = br.has_api_key ? `Gemini: ${br.model}` : 'Gemini: 本地规则兜底';
+      bBr.className = 'badge ' + (br.has_api_key ? 'ok' : 'warn');
+
+      const bWs = document.getElementById('badge-ws');
+      bWs.textContent = ws.connected ? '弹幕源: 已连接' : (ws.ws_url ? '弹幕源: 重连中' : '弹幕源: 手动/Webhook');
+      bWs.className = 'badge ' + (ws.connected ? 'ok' : '');
+
+      document.getElementById('st-spoken').textContent = sc.stats.total_spoken;
+      document.getElementById('st-dm').textContent = sc.stats.danmaku_replied;
+      document.getElementById('st-comp').textContent = sc.stats.compliance_replacements;
+
+      if (!document.getElementById('cfg-lt-url').dataset.loaded) {
+        document.getElementById('cfg-lt-url').value = lt.base_url;
+        document.getElementById('cfg-lt-sid').value = lt.session_id;
+        document.getElementById('cfg-mock').checked = lt.mock_mode;
+        document.getElementById('cfg-ws-url').value = ws.ws_url || '';
+        document.getElementById('cfg-loop').checked = sc.loop_enabled;
+        document.getElementById('cfg-compliance').checked = sc.compliance_enabled;
+        document.getElementById('cfg-interrupt').checked = sc.danmaku_interrupt_current;
+        document.getElementById('cfg-lt-url').dataset.loaded = '1';
+      }
+    }
+
+    async function refreshScripts() {
+      const list = await api('/api/scripts');
+      const box = document.getElementById('scripts-list');
+      box.innerHTML = '';
+      for (const s of list) {
+        const div = document.createElement('div');
+        div.className = 'script-item';
+        div.innerHTML = `
+          <div class="script-head">
+            <strong>[${escapeHtml(s.category)}] ${escapeHtml(s.title)}</strong>
+            <div>
+              <button class="secondary" onclick="toggleScript('${s.id}', ${!s.enabled})">${s.enabled ? '已启用' : '已停用'}</button>
+              <button class="danger" onclick="deleteScript('${s.id}')">删除</button>
+            </div>
+          </div>
+          <div class="script-text">${escapeHtml(s.text)}</div>
+        `;
+        box.appendChild(div);
+      }
+    }
+
+    async function sendManualSpeak() {
+      const text = document.getElementById('manual-text').value.trim();
+      if (!text) return;
+      const interrupt = document.getElementById('manual-interrupt').checked;
+      await api('/api/speak', 'POST', { text, interrupt });
+      document.getElementById('manual-text').value = '';
+      refreshStatus();
+    }
+
+    async function sendCustomDanmaku() {
+      const user = document.getElementById('dm-user').value.trim() || '观众';
+      const text = document.getElementById('dm-text').value.trim();
+      if (!text) return;
+      await api('/api/danmaku', 'POST', { user, text, event_type: 'chat' });
+      document.getElementById('dm-text').value = '';
+      refreshStatus();
+    }
+
+    async function simulateDanmaku() {
+      await api('/api/danmaku/simulate', 'POST');
+      refreshStatus();
+    }
+
+    async function controlScheduler(action) {
+      await api(`/api/scheduler/${action}`, 'POST');
+      refreshStatus();
+    }
+
+    async function addScript() {
+      const title = document.getElementById('new-title').value.trim();
+      const category = document.getElementById('new-category').value.trim() || '讲解';
+      const text = document.getElementById('new-text').value.trim();
+      if (!title || !text) return;
+      await api('/api/scripts', 'POST', { title, category, text, enabled: true });
+      document.getElementById('new-title').value = '';
+      document.getElementById('new-text').value = '';
+      refreshScripts();
+    }
+
+    async function toggleScript(id, enabled) {
+      await api(`/api/scripts/${id}`, 'PATCH', { enabled });
+      refreshScripts();
+    }
+
+    async function deleteScript(id) {
+      await api(`/api/scripts/${id}`, 'DELETE');
+      refreshScripts();
+    }
+
+    async function saveConfig() {
+      const payload = {
+        livetalking_base_url: document.getElementById('cfg-lt-url').value.trim(),
+        livetalking_session_id: Number(document.getElementById('cfg-lt-sid').value || 0),
+        livetalking_mock_mode: document.getElementById('cfg-mock').checked,
+        loop_enabled: document.getElementById('cfg-loop').checked,
+        enable_compliance_filter: document.getElementById('cfg-compliance').checked,
+        danmaku_interrupt_current: document.getElementById('cfg-interrupt').checked,
+        douyin_danmaku_ws_url: document.getElementById('cfg-ws-url').value.trim(),
+      };
+      const key = document.getElementById('cfg-gemini-key').value.trim();
+      if (key) payload.gemini_api_key = key;
+      await api('/api/config', 'POST', payload);
+      refreshStatus();
+    }
+
+    function connectLogWs() {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(`${proto}://${location.host}/ws/logs`);
+      ws.onmessage = e => appendLog(JSON.parse(e.data));
+      ws.onclose = () => setTimeout(connectLogWs, 3000);
+    }
+
+    refreshStatus();
+    refreshScripts();
+    connectLogWs();
+    setInterval(refreshStatus, 4000);
+  </script>
+</body>
+</html>
