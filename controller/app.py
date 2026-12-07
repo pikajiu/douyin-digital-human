@@ -68,7 +68,7 @@ class ScriptToggleRequest(BaseModel):
 
 class RuntimeConfigUpdate(BaseModel):
     livetalking_base_url: str | None = None
-    livetalking_session_id: int | None = None
+    livetalking_session_id: str | int | None = None
     livetalking_mock_mode: bool | None = None
     gemini_api_key: str | None = None
     gemini_model: str | None = None

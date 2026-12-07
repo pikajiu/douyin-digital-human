@@ -148,7 +148,7 @@
             <input id="cfg-lt-url" placeholder="LiveTalking 公网地址 (如 https://xxx.trycloudflare.com)" />
           </div>
           <div class="row">
-            <input id="cfg-lt-sid" type="number" placeholder="Session ID (默认 0)" style="max-width:140px;" />
+            <input id="cfg-lt-sid" type="text" placeholder="Session ID（留空自动获取活跃会话）" style="max-width:240px;" />
             <label class="inline"><input type="checkbox" id="cfg-mock" /> Mock 模拟模式（无 GPU 演练）</label>
           </div>
           <div class="row">
@@ -208,8 +208,18 @@
       const ws = st.danmaku_bridge;
 
       const bLt = document.getElementById('badge-lt');
-      bLt.textContent = lt.mock_mode ? 'LiveTalking: Mock 演练模式' : (lt.connected ? 'LiveTalking: 已连接' : 'LiveTalking: 未连接');
-      bLt.className = 'badge ' + (lt.mock_mode ? 'warn' : (lt.connected ? 'ok' : 'err'));
+      if (lt.mock_mode) {
+        bLt.textContent = 'LiveTalking: Mock 演练模式';
+        bLt.className = 'badge warn';
+      } else if (lt.connected) {
+        bLt.textContent = lt.active_sessions > 0
+          ? `LiveTalking: 已连接 (${lt.active_sessions} 会话就绪)`
+          : 'LiveTalking: 服务在线（请点开画面页连接）';
+        bLt.className = 'badge ' + (lt.active_sessions > 0 ? 'ok' : 'warn');
+      } else {
+        bLt.textContent = 'LiveTalking: 未连接';
+        bLt.className = 'badge err';
+      }
 
       const bSc = document.getElementById('badge-sched');
       bSc.textContent = sc.running ? `调度器: 运行中 (队列 ${sc.queue_size})` : '调度器: 已停止';
@@ -312,7 +322,7 @@
     async function saveConfig() {
       const payload = {
         livetalking_base_url: document.getElementById('cfg-lt-url').value.trim(),
-        livetalking_session_id: Number(document.getElementById('cfg-lt-sid').value || 0),
+        livetalking_session_id: document.getElementById('cfg-lt-sid').value.trim(),
         livetalking_mock_mode: document.getElementById('cfg-mock').checked,
         loop_enabled: document.getElementById('cfg-loop').checked,
         enable_compliance_filter: document.getElementById('cfg-compliance').checked,

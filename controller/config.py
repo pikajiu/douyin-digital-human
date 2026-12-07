@@ -20,7 +20,7 @@ class Settings(BaseSettings):
 
     # LiveTalking engine settings
     livetalking_base_url: str = Field(default="http://127.0.0.1:8010")
-    livetalking_session_id: int = Field(default=0)
+    livetalking_session_id: str = Field(default="")
     livetalking_mock_mode: bool = Field(default=True)
     livetalking_timeout_sec: float = Field(default=10.0)
 
