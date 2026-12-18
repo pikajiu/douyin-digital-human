@@ -54,10 +54,37 @@ class RTMPOutput(BaseOutput):
     def start(self) -> None:
         self._quit = False
 
+    @staticmethod
+    def _has_nvenc() -> bool:
+        try:
+            res = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=black:s=64x64:d=0.1",
+                    "-c:v",
+                    "h264_nvenc",
+                    "-f",
+                    "null",
+                    "-",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+            return res.returncode == 0
+        except Exception:
+            return False
+
     def _init_ffmpeg(self, height: int, width: int) -> None:
         self.height = height
         self.width = width
-        # Ensure even dimensions for yuv420p / libx264
+        # Ensure even dimensions for yuv420p / H.264
         out_w = width - (width % 2)
         out_h = height - (height % 2)
 
@@ -78,14 +105,51 @@ class RTMPOutput(BaseOutput):
             vf_args = ["-vf", f"scale={out_w}:{out_h}"]
 
         target_kbps = max(250, int(self.bitrate // 1000))
-        maxrate_kbps = int(target_kbps * 1.2)
+        maxrate_kbps = int(target_kbps * 1.15)
         bufsize_kbps = int(target_kbps * 2.0)
         audio_kbps = "32k" if target_kbps <= 350 else "48k"
         gop = max(self.fps, self.fps * 2)
+
+        use_nvenc = self._has_nvenc()
+        if use_nvenc:
+            v_enc_args = [
+                "-c:v", "h264_nvenc",
+                "-preset", "p3",
+                "-tune", "ll",
+                "-rc", "cbr",
+                "-profile:v", "main",
+                "-pix_fmt", "yuv420p",
+                "-b:v", f"{target_kbps}k",
+                "-maxrate", f"{target_kbps}k",
+                "-bufsize", f"{bufsize_kbps}k",
+                "-g", str(gop),
+                "-keyint_min", str(gop),
+                "-forced-idr", "1",
+                "-bf", "0",
+            ]
+        else:
+            v_enc_args = [
+                "-c:v", "libx264",
+                "-preset", "veryfast",
+                "-tune", "zerolatency",
+                "-profile:v", "main",
+                "-level", "3.1",
+                "-pix_fmt", "yuv420p",
+                "-b:v", f"{target_kbps}k",
+                "-maxrate", f"{maxrate_kbps}k",
+                "-bufsize", f"{bufsize_kbps}k",
+                "-g", str(gop),
+                "-keyint_min", str(gop),
+                "-sc_threshold", "0",
+                "-bf", "0",
+                "-threads", "2",
+            ]
+
         cmd = [
             "ffmpeg",
             "-y",
             "-loglevel", "warning",
+            "-fflags", "+genpts",
             "-thread_queue_size", "512",
             "-f", "rawvideo",
             "-pix_fmt", "bgr24",
@@ -98,21 +162,13 @@ class RTMPOutput(BaseOutput):
             "-ac", "1",
             "-i", self._a_fifo,
             *vf_args,
-            "-c:v", "libx264",
-            "-preset", "veryfast",
-            "-tune", "zerolatency",
-            "-profile:v", "main",
-            "-level", "3.1",
-            "-pix_fmt", "yuv420p",
-            "-b:v", f"{target_kbps}k",
-            "-maxrate", f"{maxrate_kbps}k",
-            "-bufsize", f"{bufsize_kbps}k",
-            "-g", str(gop),
-            "-keyint_min", str(gop),
-            "-sc_threshold", "0",
+            *v_enc_args,
+            "-af", "aresample=async=1:first_pts=0",
             "-c:a", "aac",
             "-b:a", audio_kbps,
             "-ar", "44100",
+            "-ac", "1",
+            "-flvflags", "no_duration_filesize",
             "-f", "flv",
             self.push_url,
         ]
@@ -131,7 +187,11 @@ class RTMPOutput(BaseOutput):
         self._starttime = time.perf_counter()
         self._totalframe = 0
         self._started = True
-        logger.info(f"FFmpeg RTMP output started -> {self.push_url} ({width}x{height}@{self.fps}fps)")
+        enc_name = "h264_nvenc" if use_nvenc else "libx264"
+        logger.info(
+            f"FFmpeg RTMP output started ({enc_name}, {target_kbps}k, gop={gop}) "
+            f"-> {self.push_url} ({width}x{height}@{self.fps}fps)"
+        )
 
     def _pump_fifo(self, path: str, q: queue.Queue[bytes], label: str) -> None:
         try:
