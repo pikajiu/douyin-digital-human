@@ -186,7 +186,7 @@ def create_app(settings: Settings | None = None, auto_start_scheduler: bool = Tr
             )
             assert proc.stdout is not None
             while True:
-                chunk = await proc.stdout.read(16384)
+                chunk = await proc.stdout.read(4096)
                 if not chunk:
                     break
                 await ws.send_bytes(chunk)

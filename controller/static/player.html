@@ -25,9 +25,8 @@
     }
     .pill {
       pointer-events: auto;
-      background: rgba(15, 23, 42, 0.72);
+      background: rgba(15, 23, 42, 0.82);
       border: 1px solid rgba(148, 163, 184, 0.3);
-      backdrop-filter: blur(6px);
       padding: 6px 12px; border-radius: 999px; font-size: 12px;
       display: inline-flex; align-items: center; gap: 6px;
       color: #e2e8f0; text-decoration: none;
@@ -147,12 +146,10 @@
           url: wsUrl,
         },
         {
-          enableWorker: false,
+          enableWorker: true,
           enableStashBuffer: true,
-          stashInitialSize: 64 * 1024,
-          liveBufferLatencyChasing: true,
-          liveBufferLatencyMaxLatency: 5.0,
-          liveBufferLatencyMinRemain: 1.5,
+          stashInitialSize: 128 * 1024,
+          liveBufferLatencyChasing: false,
           autoCleanupSourceBuffer: true,
           autoCleanupMaxBackwardDuration: 15,
           autoCleanupMinBackwardDuration: 8,
@@ -168,6 +165,20 @@
         scheduleReconnect(2000);
       });
     }
+
+    // Gentle latency control via playbackRate (no hard seeks -> zero stutter)
+    setInterval(() => {
+      if (!video || video.paused || video.buffered.length === 0) return;
+      const bufAhead = video.buffered.end(video.buffered.length - 1) - video.currentTime;
+      if (bufAhead > 6.0) {
+        if (video.playbackRate !== 1.08) video.playbackRate = 1.08;
+      } else if (bufAhead < 2.8) {
+        if (video.playbackRate !== 1.0) video.playbackRate = 1.0;
+      }
+      if (video.readyState >= 3) {
+        setStatus(`直播中 · 流畅缓冲 ${bufAhead.toFixed(1)}s`, 'live');
+      }
+    }, 1000);
 
     async function boot() {
       try {

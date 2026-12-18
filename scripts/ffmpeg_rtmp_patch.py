@@ -108,7 +108,7 @@ class RTMPOutput(BaseOutput):
         maxrate_kbps = int(target_kbps * 1.15)
         bufsize_kbps = int(target_kbps * 2.0)
         audio_kbps = "32k" if target_kbps <= 350 else "48k"
-        gop = max(self.fps, self.fps * 2)
+        gop = max(25, int(self.fps))
 
         use_nvenc = self._has_nvenc()
         if use_nvenc:
