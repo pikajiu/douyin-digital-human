@@ -67,10 +67,20 @@ class RTMPOutput(BaseOutput):
         os.mkfifo(self._v_fifo)
         os.mkfifo(self._a_fifo)
 
-        vf_args = ["-vf", f"scale={out_w}:{out_h}"] if (out_w != width or out_h != height) else []
-        target_kbps = max(350, int(self.bitrate // 1000))
-        maxrate_kbps = int(target_kbps * 1.25)
+        vf_args: list[str] = []
+        max_h = int(os.getenv("RTMP_MAX_HEIGHT", "0") or "0")
+        if max_h > 0 and height > max_h:
+            scaled_w = int(round(width * (max_h / height)))
+            scaled_w = max(2, scaled_w - (scaled_w % 2))
+            scaled_h = max(2, max_h - (max_h % 2))
+            vf_args = ["-vf", f"scale={scaled_w}:{scaled_h}"]
+        elif out_w != width or out_h != height:
+            vf_args = ["-vf", f"scale={out_w}:{out_h}"]
+
+        target_kbps = max(250, int(self.bitrate // 1000))
+        maxrate_kbps = int(target_kbps * 1.2)
         bufsize_kbps = int(target_kbps * 2.0)
+        audio_kbps = "32k" if target_kbps <= 350 else "48k"
         gop = max(self.fps, self.fps * 2)
         cmd = [
             "ffmpeg",
@@ -101,7 +111,7 @@ class RTMPOutput(BaseOutput):
             "-keyint_min", str(gop),
             "-sc_threshold", "0",
             "-c:a", "aac",
-            "-b:a", "48k",
+            "-b:a", audio_kbps,
             "-ar", "44100",
             "-f", "flv",
             self.push_url,
