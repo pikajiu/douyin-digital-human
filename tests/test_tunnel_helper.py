@@ -80,11 +80,11 @@ def test_ssh_tunnel_cmd_and_url_parsing():
     assert "a.pinggy.io" in pinggy_cmd
     assert "-R0:127.0.0.1:8090" in pinggy_cmd
 
-    lhr_out = "abc123def.lhr.life tunneled with tls termination, https://abc123def.lhr.life\n"
-    assert parse_ssh_tunnel_url(lhr_out, "localhost.run") == "https://abc123def.lhr.life"
+    lhr_out = "2e6afd158003ae.app.lhr.life tunneled with tls termination, https://2e6afd158003ae.app.lhr.life\n"
+    assert parse_ssh_tunnel_url(lhr_out, "localhost.run") == "https://2e6afd158003ae.app.lhr.life"
 
-    pinggy_out = "http://rn-1-2.a.free.pinggy.link\nhttps://rn-1-2.a.free.pinggy.link\n"
-    assert parse_ssh_tunnel_url(pinggy_out, "pinggy") == "https://rn-1-2.a.free.pinggy.link"
+    pinggy_out = "https://hvyqj-34-142-198-103.run.pinggy-free.link\nhttps://tyttn-34-142-198-103.free.pinggy.net\n"
+    assert parse_ssh_tunnel_url(pinggy_out, "pinggy") == "https://hvyqj-34-142-198-103.run.pinggy-free.link"
 
 
 @pytest.mark.parametrize(

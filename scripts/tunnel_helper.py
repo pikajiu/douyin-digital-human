@@ -204,8 +204,8 @@ def start_cf_tunnel(port: int, log_file: str, timeout_sec: int = 30) -> str | No
     return None
 
 
-LOCALHOST_RUN_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.lhr\.life")
-PINGGY_URL_RE = re.compile(r"https://[a-zA-Z0-9.-]+\.pinggy\.link")
+LOCALHOST_RUN_URL_RE = re.compile(r"https://[a-zA-Z0-9.-]+\.lhr\.life")
+PINGGY_URL_RE = re.compile(r"https://[a-zA-Z0-9.-]+\.(?:pinggy-free\.link|pinggy\.link|pinggy\.net)")
 
 
 def parse_ssh_tunnel_url(text: str, provider: str) -> str | None:
