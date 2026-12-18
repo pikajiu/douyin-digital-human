@@ -165,7 +165,7 @@ def create_app(settings: Settings | None = None, auto_start_scheduler: bool = Tr
         hls_upstream = os.getenv("HLS_UPSTREAM_URL", "http://127.0.0.1:8888/live/livestream").rstrip("/")
         target = f"{hls_upstream}/{subpath.lstrip('/')}"
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
                 r = await client.get(target)
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"hls_upstream_error: {exc}") from exc
