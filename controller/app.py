@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import os
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -7,6 +9,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from controller.compliance import ComplianceGuard
@@ -138,9 +141,69 @@ def create_app(settings: Settings | None = None, auto_start_scheduler: bool = Tr
     app.state.danmaku_bridge = danmaku_bridge
     app.state.hub = hub
 
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
     @app.get("/")
     async def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/player")
+    async def player() -> FileResponse:
+        return FileResponse(STATIC_DIR / "player.html")
+
+    @app.get("/api/stream-info")
+    async def stream_info() -> dict[str, Any]:
+        return {
+            "ws_flv_path": "/ws/live.flv",
+            "hls_fallback_url": os.getenv("HLS_PUBLIC_URL", "").strip(),
+            "rtmp_source": os.getenv("RTMP_SOURCE_URL", "rtmp://127.0.0.1:1935/live/livestream").strip(),
+        }
+
+    @app.websocket("/ws/live.flv")
+    async def ws_live_flv(ws: WebSocket) -> None:
+        await ws.accept()
+        rtmp_url = os.getenv("RTMP_SOURCE_URL", "rtmp://127.0.0.1:1935/live/livestream").strip()
+        proc: asyncio.subprocess.Process | None = None
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-fflags",
+                "nobuffer",
+                "-i",
+                rtmp_url,
+                "-c",
+                "copy",
+                "-flvflags",
+                "no_duration_filesize",
+                "-f",
+                "flv",
+                "pipe:1",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            assert proc.stdout is not None
+            while True:
+                chunk = await proc.stdout.read(16384)
+                if not chunk:
+                    break
+                await ws.send_bytes(chunk)
+        except (WebSocketDisconnect, ConnectionResetError, BrokenPipeError):
+            pass
+        except Exception:
+            pass
+        finally:
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.terminate()
+                    await asyncio.wait_for(proc.wait(), timeout=2.0)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
 
     @app.get("/api/status")
     async def get_status() -> dict[str, Any]:

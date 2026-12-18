@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>数字人实时直播画面</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; background: #000; color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+      overflow: hidden;
+    }
+    .stage {
+      position: relative; width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: center; background: #000;
+    }
+    video {
+      width: 100%; height: 100%; object-fit: contain; background: #000;
+    }
+    .hud {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: center;
+      pointer-events: none; z-index: 10; gap: 8px; flex-wrap: wrap;
+    }
+    .pill {
+      pointer-events: auto;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      backdrop-filter: blur(6px);
+      padding: 6px 12px; border-radius: 999px; font-size: 12px;
+      display: inline-flex; align-items: center; gap: 6px;
+      color: #e2e8f0; text-decoration: none;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; }
+    .dot.live { background: #22c55e; }
+    .dot.err { background: #ef4444; }
+    .unmute-btn {
+      position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%);
+      z-index: 20; background: #2563eb; color: #fff; border: none;
+      padding: 12px 24px; border-radius: 999px; font-size: 15px; font-weight: 600;
+      cursor: pointer; box-shadow: 0 8px 24px rgba(37, 99, 235, 0.45);
+    }
+    .unmute-btn.hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <video id="video" autoplay muted playsinline controls></video>
+  </div>
+  <div class="hud">
+    <div class="pill"><span id="dot" class="dot"></span><span id="status">正在连接流畅直播流...</span></div>
+    <a class="pill" href="/" target="_blank">🎛️ 打开中控台</a>
+  </div>
+  <button id="unmute" class="unmute-btn">🔊 点击开启声音</button>
+
+  <script>
+    const video = document.getElementById('video');
+    const dot = document.getElementById('dot');
+    const statusEl = document.getElementById('status');
+    const unmuteBtn = document.getElementById('unmute');
+
+    let player = null;
+    let reconnectTimer = null;
+    let fallbackHlsUrl = '';
+
+    function setStatus(text, state = '') {
+      statusEl.textContent = text;
+      dot.className = 'dot' + (state ? ' ' + state : '');
+    }
+
+    function syncUnmuteBtn() {
+      if (!video.muted && !video.paused) {
+        unmuteBtn.classList.add('hidden');
+      } else {
+        unmuteBtn.classList.remove('hidden');
+      }
+    }
+
+    unmuteBtn.addEventListener('click', async () => {
+      video.muted = false;
+      try { await video.play(); } catch (e) {}
+      syncUnmuteBtn();
+    });
+    video.addEventListener('volumechange', syncUnmuteBtn);
+    video.addEventListener('playing', () => {
+      setStatus('直播中 (WS-FLV 单连接流畅模式)', 'live');
+      syncUnmuteBtn();
+    });
+    video.addEventListener('waiting', () => {
+      setStatus('缓冲中...', '');
+    });
+
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+    }
+
+    async function ensureMpegts() {
+      if (window.mpegts) return true;
+      const urls = [
+        '/static/mpegts.min.js',
+        'https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.min.js',
+        'https://unpkg.com/mpegts.js@1.7.3/dist/mpegts.min.js',
+      ];
+      for (const u of urls) {
+        try {
+          await loadScript(u);
+          if (window.mpegts) return true;
+        } catch (e) {}
+      }
+      return false;
+    }
+
+    function destroyPlayer() {
+      if (player) {
+        try { player.pause(); } catch (e) {}
+        try { player.unload(); } catch (e) {}
+        try { player.detachMediaElement(); } catch (e) {}
+        try { player.destroy(); } catch (e) {}
+        player = null;
+      }
+    }
+
+    function scheduleReconnect(delayMs = 2000) {
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => startWsFlv(), delayMs);
+    }
+
+    function startWsFlv() {
+      destroyPlayer();
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${proto}//${location.host}/ws/live.flv`;
+      setStatus('正在建立单连接视频流...', '');
+
+      player = window.mpegts.createPlayer(
+        {
+          type: 'flv',
+          isLive: true,
+          hasAudio: true,
+          hasVideo: true,
+          url: wsUrl,
+        },
+        {
+          enableWorker: false,
+          enableStashBuffer: true,
+          stashInitialSize: 64 * 1024,
+          liveBufferLatencyChasing: true,
+          liveBufferLatencyMaxLatency: 5.0,
+          liveBufferLatencyMinRemain: 1.5,
+          autoCleanupSourceBuffer: true,
+          autoCleanupMaxBackwardDuration: 15,
+          autoCleanupMinBackwardDuration: 8,
+        }
+      );
+
+      player.attachMediaElement(video);
+      player.load();
+      video.play().catch(() => {});
+
+      player.on(window.mpegts.Events.ERROR, () => {
+        setStatus('连接波动，正在自动重连...', 'err');
+        scheduleReconnect(2000);
+      });
+    }
+
+    async function boot() {
+      try {
+        const r = await fetch('/api/stream-info');
+        const info = await r.json();
+        fallbackHlsUrl = info.hls_fallback_url || '';
+      } catch (e) {}
+
+      const ok = await ensureMpegts();
+      if (ok && window.mpegts && window.mpegts.isSupported()) {
+        startWsFlv();
+      } else if (fallbackHlsUrl && video.canPlayType('application/vnd.apple.mpegurl')) {
+        setStatus('直播中 (HLS 兼容模式)', 'live');
+        video.src = fallbackHlsUrl;
+        video.play().catch(() => {});
+      } else {
+        setStatus('当前浏览器不支持实时流播放，请使用 Chrome/Safari 打开', 'err');
+      }
+    }
+
+    boot();
+  </script>
+</body>
+</html>
