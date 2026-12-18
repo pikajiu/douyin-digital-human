@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+import httpx
 from pydantic import BaseModel, Field
 
 from controller.compliance import ComplianceGuard
@@ -155,9 +156,23 @@ def create_app(settings: Settings | None = None, auto_start_scheduler: bool = Tr
     async def stream_info() -> dict[str, Any]:
         return {
             "ws_flv_path": "/ws/live.flv",
-            "hls_fallback_url": os.getenv("HLS_PUBLIC_URL", "").strip(),
+            "hls_fallback_url": os.getenv("HLS_PUBLIC_URL", "").strip() or "/hls/index.m3u8",
             "rtmp_source": os.getenv("RTMP_SOURCE_URL", "rtmp://127.0.0.1:1935/live/livestream").strip(),
         }
+
+    @app.get("/hls/{subpath:path}")
+    async def proxy_hls(subpath: str) -> Response:
+        hls_upstream = os.getenv("HLS_UPSTREAM_URL", "http://127.0.0.1:8888/live/livestream").rstrip("/")
+        target = f"{hls_upstream}/{subpath.lstrip('/')}"
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                r = await client.get(target)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"hls_upstream_error: {exc}") from exc
+        if r.status_code != 200:
+            raise HTTPException(status_code=r.status_code, detail="hls_not_ready")
+        ctype = r.headers.get("content-type", "application/octet-stream")
+        return Response(content=r.content, media_type=ctype, headers={"Cache-Control": "no-cache"})
 
     @app.websocket("/ws/live.flv")
     async def ws_live_flv(ws: WebSocket) -> None:
