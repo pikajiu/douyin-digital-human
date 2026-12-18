@@ -5,8 +5,10 @@ import pytest
 
 from scripts.tunnel_helper import (
     build_cpolar_config,
+    build_ssh_tunnel_cmd,
     parse_cpolar_log_urls,
     parse_cpolar_tunnels_api,
+    parse_ssh_tunnel_url,
 )
 
 
@@ -69,6 +71,22 @@ def test_parse_cpolar_log_urls_fallback():
     }
 
 
+def test_ssh_tunnel_cmd_and_url_parsing():
+    lhr_cmd = build_ssh_tunnel_cmd(8090, "localhost.run")
+    assert "nokey@localhost.run" in lhr_cmd
+    assert "80:127.0.0.1:8090" in lhr_cmd
+
+    pinggy_cmd = build_ssh_tunnel_cmd(8090, "pinggy")
+    assert "a.pinggy.io" in pinggy_cmd
+    assert "-R0:127.0.0.1:8090" in pinggy_cmd
+
+    lhr_out = "abc123def.lhr.life tunneled with tls termination, https://abc123def.lhr.life\n"
+    assert parse_ssh_tunnel_url(lhr_out, "localhost.run") == "https://abc123def.lhr.life"
+
+    pinggy_out = "http://rn-1-2.a.free.pinggy.link\nhttps://rn-1-2.a.free.pinggy.link\n"
+    assert parse_ssh_tunnel_url(pinggy_out, "pinggy") == "https://rn-1-2.a.free.pinggy.link"
+
+
 @pytest.mark.parametrize(
     "nb_rel",
     [
@@ -92,3 +110,4 @@ def test_colab_notebooks_valid_json_and_python_syntax(nb_rel: str):
     joined = "\n".join(all_code)
     assert "CPOLAR_AUTHTOKEN" in joined
     assert "start_cpolar_tunnels" in joined
+    assert "start_ssh_tunnel_with_fallback" in joined

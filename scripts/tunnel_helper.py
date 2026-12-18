@@ -191,6 +191,7 @@ def start_cf_tunnel(port: int, log_file: str, timeout_sec: int = 30) -> str | No
     f = open(p, "w", encoding="utf-8")
     subprocess.Popen(
         ["cloudflared", "tunnel", "--protocol", "http2", "--url", f"http://127.0.0.1:{port}"],
+        stdin=subprocess.DEVNULL,
         stdout=f,
         stderr=subprocess.STDOUT,
     )
@@ -201,3 +202,83 @@ def start_cf_tunnel(port: int, log_file: str, timeout_sec: int = 30) -> str | No
             return m.group(0)
         time.sleep(0.5)
     return None
+
+
+LOCALHOST_RUN_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.lhr\.life")
+PINGGY_URL_RE = re.compile(r"https://[a-zA-Z0-9.-]+\.pinggy\.link")
+
+
+def parse_ssh_tunnel_url(text: str, provider: str) -> str | None:
+    """Extract the public HTTPS tunnel URL from localhost.run or pinggy SSH output."""
+    pattern = LOCALHOST_RUN_URL_RE if provider == "localhost.run" else PINGGY_URL_RE
+    m = pattern.search(text)
+    return m.group(0).rstrip("/") if m else None
+
+
+def build_ssh_tunnel_cmd(port: int, provider: str) -> list[str]:
+    """Build a non-interactive SSH reverse tunnel command for localhost.run or pinggy."""
+    base = [
+        "ssh",
+        "-T",
+        "-o",
+        "StrictHostKeyChecking=no",
+        "-o",
+        "UserKnownHostsFile=/dev/null",
+        "-o",
+        "ServerAliveInterval=30",
+        "-o",
+        "ServerAliveCountMax=3",
+        "-o",
+        "ConnectTimeout=15",
+    ]
+    if provider == "localhost.run":
+        return base + ["-R", f"80:127.0.0.1:{int(port)}", "nokey@localhost.run"]
+    if provider == "pinggy":
+        return base + ["-p", "443", f"-R0:127.0.0.1:{int(port)}", "a.pinggy.io"]
+    raise ValueError(f"不支持的 SSH 隧道服务商: {provider}")
+
+
+def start_ssh_tunnel(
+    port: int,
+    provider: str = "localhost.run",
+    log_file: str | None = None,
+    timeout_sec: int = 25,
+) -> str | None:
+    """Start a zero-registration SSH tunnel (localhost.run or pinggy) and return its HTTPS URL."""
+    log_path = Path(log_file or f"/content/ssh_{provider.replace('.', '_')}_{port}.log")
+    cmd = build_ssh_tunnel_cmd(port=port, provider=provider)
+    f = open(log_path, "w", encoding="utf-8")
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=f,
+        stderr=subprocess.STDOUT,
+    )
+    deadline = time.time() + timeout_sec
+    while time.time() < deadline:
+        text = log_path.read_text(encoding="utf-8", errors="ignore")
+        url = parse_ssh_tunnel_url(text, provider)
+        if url:
+            return url
+        if proc.poll() is not None:
+            return None
+        time.sleep(0.5)
+    proc.terminate()
+    return None
+
+
+def start_ssh_tunnel_with_fallback(
+    port: int,
+    primary: str = "localhost.run",
+    timeout_sec: int = 25,
+) -> tuple[str | None, str]:
+    """Try primary SSH tunnel provider, automatically falling back to the other if unavailable."""
+    secondary = "pinggy" if primary == "localhost.run" else "localhost.run"
+    url = start_ssh_tunnel(port=port, provider=primary, timeout_sec=timeout_sec)
+    if url:
+        return url, primary
+    url = start_ssh_tunnel(port=port, provider=secondary, timeout_sec=timeout_sec)
+    if url:
+        return url, secondary
+    return None, primary
+
