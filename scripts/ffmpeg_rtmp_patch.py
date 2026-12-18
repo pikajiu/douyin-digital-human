@@ -35,7 +35,7 @@ class RTMPOutput(BaseOutput):
         self.width = getattr(opt, "W", 450)
         self.height = getattr(opt, "H", 450)
         self.fps = getattr(opt, "fps", 25)
-        self.bitrate = getattr(opt, "bitrate", 1200000)
+        self.bitrate = int(os.getenv("RTMP_BITRATE_KBPS", "650")) * 1000
         self.sample_rate = getattr(parent, "sample_rate", None) or getattr(opt, "sample_rate", 16000)
 
         self._started = False
@@ -68,6 +68,10 @@ class RTMPOutput(BaseOutput):
         os.mkfifo(self._a_fifo)
 
         vf_args = ["-vf", f"scale={out_w}:{out_h}"] if (out_w != width or out_h != height) else []
+        target_kbps = max(350, int(self.bitrate // 1000))
+        maxrate_kbps = int(target_kbps * 1.25)
+        bufsize_kbps = int(target_kbps * 2.0)
+        gop = max(self.fps, self.fps * 2)
         cmd = [
             "ffmpeg",
             "-y",
@@ -85,15 +89,19 @@ class RTMPOutput(BaseOutput):
             "-i", self._a_fifo,
             *vf_args,
             "-c:v", "libx264",
-            "-preset", "ultrafast",
+            "-preset", "veryfast",
             "-tune", "zerolatency",
+            "-profile:v", "main",
+            "-level", "3.1",
             "-pix_fmt", "yuv420p",
-            "-b:v", f"{max(400, int(self.bitrate // 1000))}k",
-            "-g", str(self.fps),
-            "-keyint_min", str(self.fps),
+            "-b:v", f"{target_kbps}k",
+            "-maxrate", f"{maxrate_kbps}k",
+            "-bufsize", f"{bufsize_kbps}k",
+            "-g", str(gop),
+            "-keyint_min", str(gop),
             "-sc_threshold", "0",
             "-c:a", "aac",
-            "-b:a", "64k",
+            "-b:a", "48k",
             "-ar", "44100",
             "-f", "flv",
             self.push_url,
@@ -147,9 +155,13 @@ class RTMPOutput(BaseOutput):
             except queue.Empty:
                 pass
 
-        delay = self._starttime + self._totalframe * (1.0 / self.fps) - time.perf_counter()
+        now = time.perf_counter()
+        delay = self._starttime + self._totalframe * (1.0 / self.fps) - now
         if delay > 0:
             time.sleep(delay)
+        elif delay < -0.5:
+            self._starttime = now
+            self._totalframe = 0
         self._totalframe += 1
 
     def push_audio_frame(self, frame, eventpoint=None) -> None:
