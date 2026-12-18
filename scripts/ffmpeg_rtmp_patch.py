@@ -81,12 +81,47 @@ class RTMPOutput(BaseOutput):
         except Exception:
             return False
 
+    @staticmethod
+    def build_video_filter(
+        width: int,
+        height: int,
+        max_h: int = 0,
+        crop_margin: float = 0.0,
+    ) -> list[str]:
+        """Build FFmpeg -vf filter chain for optional edge watermark crop and scaling."""
+        margin = max(0.0, min(0.25, float(crop_margin or 0.0)))
+        filters: list[str] = []
+        eff_w = width
+        eff_h = height
+
+        if margin > 0.0:
+            crop_w = int(round(width * (1.0 - 2.0 * margin)))
+            crop_h = int(round(height * (1.0 - 2.0 * margin)))
+            crop_w = max(2, crop_w - (crop_w % 2))
+            crop_h = max(2, crop_h - (crop_h % 2))
+            crop_x = max(0, (width - crop_w) // 2)
+            crop_y = max(0, (height - crop_h) // 2)
+            filters.append(f"crop={crop_w}:{crop_h}:{crop_x}:{crop_y}")
+            eff_w = crop_w
+            eff_h = crop_h
+
+        out_w = max(2, eff_w - (eff_w % 2))
+        out_h = max(2, eff_h - (eff_h % 2))
+        if max_h > 0 and eff_h > max_h:
+            scaled_w = int(round(eff_w * (max_h / eff_h)))
+            scaled_w = max(2, scaled_w - (scaled_w % 2))
+            scaled_h = max(2, max_h - (max_h % 2))
+            filters.append(f"scale={scaled_w}:{scaled_h}")
+        elif out_w != eff_w or out_h != eff_h:
+            filters.append(f"scale={out_w}:{out_h}")
+
+        if not filters:
+            return []
+        return ["-vf", ",".join(filters)]
+
     def _init_ffmpeg(self, height: int, width: int) -> None:
         self.height = height
         self.width = width
-        # Ensure even dimensions for yuv420p / H.264
-        out_w = width - (width % 2)
-        out_h = height - (height % 2)
 
         self._tmpdir = tempfile.mkdtemp(prefix="lt_rtmp_")
         self._v_fifo = os.path.join(self._tmpdir, "video.fifo")
@@ -94,15 +129,12 @@ class RTMPOutput(BaseOutput):
         os.mkfifo(self._v_fifo)
         os.mkfifo(self._a_fifo)
 
-        vf_args: list[str] = []
         max_h = int(os.getenv("RTMP_MAX_HEIGHT", "0") or "0")
-        if max_h > 0 and height > max_h:
-            scaled_w = int(round(width * (max_h / height)))
-            scaled_w = max(2, scaled_w - (scaled_w % 2))
-            scaled_h = max(2, max_h - (max_h % 2))
-            vf_args = ["-vf", f"scale={scaled_w}:{scaled_h}"]
-        elif out_w != width or out_h != height:
-            vf_args = ["-vf", f"scale={out_w}:{out_h}"]
+        try:
+            crop_margin = float(os.getenv("RTMP_CROP_MARGIN", "0") or "0")
+        except ValueError:
+            crop_margin = 0.0
+        vf_args = self.build_video_filter(width, height, max_h=max_h, crop_margin=crop_margin)
 
         target_kbps = max(250, int(self.bitrate // 1000))
         maxrate_kbps = int(target_kbps * 1.15)
@@ -188,8 +220,9 @@ class RTMPOutput(BaseOutput):
         self._totalframe = 0
         self._started = True
         enc_name = "h264_nvenc" if use_nvenc else "libx264"
+        vf_desc = vf_args[1] if len(vf_args) == 2 else "none"
         logger.info(
-            f"FFmpeg RTMP output started ({enc_name}, {target_kbps}k, gop={gop}) "
+            f"FFmpeg RTMP output started ({enc_name}, {target_kbps}k, gop={gop}, vf={vf_desc}) "
             f"-> {self.push_url} ({width}x{height}@{self.fps}fps)"
         )
 
